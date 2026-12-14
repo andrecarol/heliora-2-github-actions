@@ -1,0 +1,8 @@
+# Artefacts générés : jamais dans Git
+out/
+target/
+logs/
+dbt_packages/
+.user.yml
+*.log
+.DS_Store

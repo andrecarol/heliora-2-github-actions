@@ -1,0 +1,52 @@
+# =====================================================================
+# 10 - Vérifier la connexion (OIDC) et lire un plan DCM
+# ---------------------------------------------------------------------
+# À lancer en PREMIER, à la main : il valide toute la chaîne
+# d'authentification (environnement GitHub, jeton OIDC, utilisateur de
+# service, rôle propriétaire, objet DCM PROJECT) SANS rien modifier.
+# Si le sujet OIDC est faux, le message d'erreur affiche le sujet exact
+# envoyé par GitHub : il suffit de le recopier dans ALTER USER.
+#
+# Le bouton "Run workflow" n'apparaît que si ce fichier est sur main.
+# =====================================================================
+name: 10 - Vérifier la connexion Snowflake
+
+on:
+  workflow_dispatch:
+    inputs:
+      environnement:
+        description: "Environnement GitHub (= cible DCM du manifest)"
+        type: choice
+        options: [HELIORA_STAGE, HELIORA_PROD]
+        default: HELIORA_STAGE
+
+# id-token: write -> le job peut demander un jeton OIDC à GitHub
+# contents: read  -> lecture du code uniquement (moindre privilège)
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  connexion:
+    runs-on: ubuntu-latest
+    # Le nom de l'environnement fait partie du SUJET OIDC.
+    environment: ${{ inputs.environnement }}
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}   # variable du dépôt
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}         # variable de l'environnement GitHub
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+
+      - name: Installer Snowflake CLI (connexion OIDC)
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+          cli-version: "3.23.0"
+
+      - name: Tester la connexion
+        # -x : connexion temporaire construite à partir des variables SNOWFLAKE_*
+        run: snow connection test -x
+
+      - name: Plan DCM (lecture seule)
+        run: snow dcm plan --target "${{ inputs.environnement }}" --warehouse HELIORA_WH_ADMIN -x

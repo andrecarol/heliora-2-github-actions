@@ -1,0 +1,64 @@
+# =====================================================================
+# 40 - Surveillance nocturne de la PROD (aucune modification)
+# ---------------------------------------------------------------------
+# Chaque nuit :
+#   1. dbt source freshness : un flux (SIRH, terrain) a-t-il cessé
+#      d'arriver ? (seuils dans models/sources.yml) ;
+#   2. dbt test             : la qualité des données en PROD est-elle
+#      toujours bonne, sans rien reconstruire ;
+#   3. snow dcm plan        : DÉTECTION DE DÉRIVE. Si quelqu'un a modifié
+#      la PROD à la main (rôle, entrepôt, schéma), le plan n'est plus
+#      vide : il montre ce que le prochain Deploy remettrait d'aplomb.
+# L'échec d'une étape envoie une notification GitHub au propriétaire.
+# =====================================================================
+name: 40 - Surveillance nocturne PROD
+
+on:
+  schedule:
+    - cron: "17 3 * * *"        # 03:17 UTC chaque jour (minute décalée : évite les pics de :00)
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  CLI_VERSION: "3.23.0"
+  SNOWFLAKE_CLI_FEATURES_ENABLE_DBT: "true"
+
+jobs:
+  surveillance:
+    # Garde-fou : tant que la variable de dépôt HELIORA_CI_ACTIVE n'est pas
+    # à "true" (Snowflake pas encore configuré), le job est ignoré au lieu
+    # d'échouer. À activer dans Settings > Secrets and variables > Actions.
+    if: vars.HELIORA_CI_ACTIVE == 'true'
+    runs-on: ubuntu-latest
+    environment: HELIORA_PROD
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+          cli-version: ${{ env.CLI_VERSION }}
+
+      - name: Fraîcheur des sources
+        run: |
+          snow dbt execute -x \
+            --database HELIORA_PROD --schema DBT_PROJETS \
+            --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_PROD \
+            HELIORA_PROD.DBT_PROJETS.HELIORA_DBT source freshness --target prod
+
+      - name: Tests de qualité (sans reconstruction)
+        if: always()
+        run: |
+          snow dbt execute -x \
+            --database HELIORA_PROD --schema DBT_PROJETS \
+            --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_PROD \
+            HELIORA_PROD.DBT_PROJETS.HELIORA_DBT test --target prod
+
+      - name: Détection de dérive (plan DCM)
+        if: always()
+        run: snow dcm plan --target HELIORA_PROD --warehouse HELIORA_WH_ADMIN -x

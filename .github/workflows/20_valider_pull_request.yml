@@ -1,0 +1,150 @@
+# =====================================================================
+# 20 - Valider une pull request vers main
+# ---------------------------------------------------------------------
+# Se déclenche à la CRÉATION d'une PR, à chaque nouveau push sur sa
+# branche, et à sa réouverture. Il ne touche JAMAIS à la PROD.
+#   Job 1  hygiene : contrôles statiques, sans Snowflake
+#   Job 2  stage   : déploiement RÉEL et tests complets sur STAGE
+#   Job 3  plan    : ce que la fusion changera en PROD (lecture seule)
+#
+# Leçon retenue : STAGE est déployé ici par DCM, automatiquement. Plus
+# d'échec "schéma STAGE introuvable" parce qu'on a oublié de le faire à
+# la main.
+# =====================================================================
+name: 20 - Valider la pull request
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  id-token: write
+  contents: read
+
+# Un seul déploiement STAGE à la fois : deux PR attendent leur tour.
+concurrency:
+  group: heliora-stage
+  cancel-in-progress: false
+
+env:
+  CLI_VERSION: "3.23.0"
+  DBT_VERSION: "1.11.11"                       # version dbt figée = résultats reproductibles
+  DBT_DIR: transformations/heliora_dbt
+  SNOWFLAKE_CLI_FEATURES_ENABLE_DBT: "true"    # active les commandes "snow dbt"
+
+jobs:
+  # -------------------------------------------------------------------
+  hygiene:
+    name: Contrôles du dépôt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Aucun artefact généré dans Git
+        run: |
+          trouves=$(git ls-files | grep -E '(^|/)(out|target|logs|dbt_packages)/' || true)
+          if [ -n "$trouves" ]; then echo "::error::Fichiers générés commités :"; echo "$trouves"; exit 1; fi
+
+      - name: YAML valides
+        run: |
+          pip install --quiet pyyaml
+          python3 - <<'PY'
+          import glob, yaml
+          for f in ["manifest.yml"] + glob.glob("transformations/**/*.yml", recursive=True) + glob.glob(".github/workflows/*.yml"):
+              yaml.safe_load(open(f, encoding="utf-8")); print("OK", f)
+          PY
+
+      - name: Aucun secret dans profiles.yml
+        run: |
+          if grep -Eiq '^\s*(account|user|password|authenticator|private_key)\s*:' "$DBT_DIR/profiles.yml"; then
+            echo "::error::profiles.yml ne doit contenir ni compte, ni utilisateur, ni secret."; exit 1
+          fi
+
+  # -------------------------------------------------------------------
+  stage:
+    name: Déployer et tester sur STAGE
+    needs: hygiene
+    # Garde-fou : tant que la variable de dépôt HELIORA_CI_ACTIVE n'est pas
+    # à "true" (Snowflake pas encore configuré), le job est ignoré au lieu
+    # d'échouer. À activer dans Settings > Secrets and variables > Actions.
+    if: vars.HELIORA_CI_ACTIVE == 'true'
+    runs-on: ubuntu-latest
+    environment: HELIORA_STAGE
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}       # SVC_HELIORA_STAGE
+    steps:
+      - uses: actions/checkout@v5
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+          cli-version: ${{ env.CLI_VERSION }}
+
+      - name: Plan DCM STAGE
+        run: snow dcm plan --target HELIORA_STAGE --warehouse HELIORA_WH_ADMIN -x
+
+      - name: Déployer DCM sur STAGE
+        run: snow dcm deploy --target HELIORA_STAGE --warehouse HELIORA_WH_ADMIN -x
+
+      - name: Charger le lot initial (Bronze)
+        run: snow sql -f donnees_demo/10_lot_initial.sql -D "suffixe=_STAGE" -x
+
+      - name: Déployer l'objet DBT PROJECT
+        # --role / --warehouse : la commande s'exécute hors de toute
+        # worksheet, il faut donc dire avec quel rôle et quel entrepôt.
+        run: |
+          snow dbt deploy HELIORA_DBT \
+            --source "$DBT_DIR" \
+            --default-target stage \
+            --dbt-version "$DBT_VERSION" \
+            --database HELIORA_STAGE --schema DBT_PROJETS \
+            --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_STAGE \
+            -x
+
+      - name: dbt build n°1 (seeds, snapshot, modèles, tests)
+        run: |
+          snow dbt execute -x \
+            --database HELIORA_STAGE --schema DBT_PROJETS \
+            --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_STAGE \
+            HELIORA_STAGE.DBT_PROJETS.HELIORA_DBT build --target stage
+
+      - name: Charger le lot complémentaire
+        run: snow sql -f donnees_demo/11_lot_complementaire.sql -D "suffixe=_STAGE" -x
+
+      - name: dbt build n°2 (le snapshot ferme les anciennes versions)
+        run: |
+          snow dbt execute -x \
+            --database HELIORA_STAGE --schema DBT_PROJETS \
+            --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_STAGE \
+            HELIORA_STAGE.DBT_PROJETS.HELIORA_DBT build --target stage
+
+      - name: Contrôles de fumée
+        run: snow sql -f controles/30_controles_ci.sql -D "suffixe=_STAGE" -x
+
+  # -------------------------------------------------------------------
+  plan-prod:
+    name: Plan DCM PROD (aperçu)
+    needs: hygiene
+    if: vars.HELIORA_CI_ACTIVE == 'true'
+    runs-on: ubuntu-latest
+    environment: HELIORA_PROD
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}       # SVC_HELIORA_PROD
+    steps:
+      - uses: actions/checkout@v5
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+          cli-version: ${{ env.CLI_VERSION }}
+      - name: Plan DCM PROD
+        # À LIRE avant de fusionner : liste des CREATE / ALTER / DROP.
+        run: snow dcm plan --target HELIORA_PROD --warehouse HELIORA_WH_ADMIN -x
+      - name: Conserver le plan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-dcm-prod
+          path: out/
+          if-no-files-found: ignore

@@ -1,0 +1,124 @@
+# =====================================================================
+# 30 - Déployer la production
+# ---------------------------------------------------------------------
+# La FUSION d'une PR dans main est un push sur main : c'est elle qui
+# déploie la PROD. Créer une PR ne déploie jamais la PROD.
+#
+# Déclencheurs :
+#   push sur main      : seulement si un chemin surveillé change ;
+#   workflow_dispatch  : lancement manuel (1er déploiement, avec option
+#                        de chargement des données de démonstration).
+# =====================================================================
+name: 30 - Déployer la production
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "manifest.yml"
+      - "sources/**"
+      - "transformations/**"
+      - "donnees_demo/**"
+      # Seul CE workflow redéclenche la PROD : modifier 10, 20 ou 40 non.
+      - ".github/workflows/30_deployer_production.yml"
+  workflow_dispatch:
+    inputs:
+      charger_demo:
+        description: "Charger les données de démonstration (premier déploiement)"
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: heliora-prod
+  cancel-in-progress: false
+
+env:
+  CLI_VERSION: "3.23.0"
+  DBT_VERSION: "1.11.11"
+  DBT_DIR: transformations/heliora_dbt
+  SNOWFLAKE_CLI_FEATURES_ENABLE_DBT: "true"
+  CHARGER_DEMO: ${{ github.event_name == 'workflow_dispatch' && inputs.charger_demo }}
+
+jobs:
+  # -------------------------------------------------------------------
+  # Porte d'approbation : si l'environnement GitHub HELIORA_APPROBATION
+  # a des "Required reviewers", le run attend un clic "Approve".
+  # (Disponible sur dépôt public, ou avec une offre GitHub payante
+  # adaptée pour un dépôt privé.) Ce job n'a AUCUN accès à Snowflake.
+  # -------------------------------------------------------------------
+  approbation:
+    # Garde-fou : tant que la variable de dépôt HELIORA_CI_ACTIVE n'est pas
+    # à "true" (Snowflake pas encore configuré), le job est ignoré au lieu
+    # d'échouer. À activer dans Settings > Secrets and variables > Actions.
+    # Le lancement manuel (workflow_dispatch) passe toujours.
+    if: github.event_name == 'workflow_dispatch' || vars.HELIORA_CI_ACTIVE == 'true'
+    runs-on: ubuntu-latest
+    environment: HELIORA_APPROBATION
+    steps:
+      - run: echo "Déploiement PROD du commit ${{ github.sha }} demandé par ${{ github.actor }}"
+
+  deploiement:
+    needs: approbation
+    runs-on: ubuntu-latest
+    environment: HELIORA_PROD
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}       # SVC_HELIORA_PROD
+    steps:
+      - uses: actions/checkout@v5
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+          cli-version: ${{ env.CLI_VERSION }}
+
+      - name: Plan DCM PROD (trace dans le journal)
+        run: snow dcm plan --target HELIORA_PROD --warehouse HELIORA_WH_ADMIN -x
+
+      - name: Déployer DCM sur PROD
+        run: snow dcm deploy --target HELIORA_PROD --warehouse HELIORA_WH_ADMIN -x
+
+      - name: "[démo] Charger le lot initial"
+        if: env.CHARGER_DEMO == 'true'
+        run: snow sql -f donnees_demo/10_lot_initial.sql -D "suffixe=_PROD" -x
+
+      - name: Déployer l'objet DBT PROJECT
+        run: |
+          snow dbt deploy HELIORA_DBT \
+            --source "$DBT_DIR" \
+            --default-target prod \
+            --dbt-version "$DBT_VERSION" \
+            --database HELIORA_PROD --schema DBT_PROJETS \
+            --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_PROD \
+            -x
+
+      - name: dbt build PROD
+        # Si un test "error" échoue, les modèles dépendants sont ignorés et
+        # l'étape échoue : la PROD garde la dernière version saine des
+        # tables concernées (les tests Silver protègent la Gold).
+        run: |
+          snow dbt execute -x \
+            --database HELIORA_PROD --schema DBT_PROJETS \
+            --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_PROD \
+            HELIORA_PROD.DBT_PROJETS.HELIORA_DBT build --target prod
+
+      - name: "[démo] Charger le lot complémentaire"
+        if: env.CHARGER_DEMO == 'true'
+        run: snow sql -f donnees_demo/11_lot_complementaire.sql -D "suffixe=_PROD" -x
+
+      - name: "[démo] dbt build PROD n°2"
+        if: env.CHARGER_DEMO == 'true'
+        run: |
+          snow dbt execute -x \
+            --database HELIORA_PROD --schema DBT_PROJETS \
+            --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_PROD \
+            HELIORA_PROD.DBT_PROJETS.HELIORA_DBT build --target prod
+
+      - name: Contrôles de fumée PROD
+        # Seulement si la PROD a des données : chargement démo dans ce run,
+        # ou variable de dépôt PROD_ALIMENTEE=true (après le 1er chargement).
+        if: env.CHARGER_DEMO == 'true' || vars.PROD_ALIMENTEE == 'true'
+        run: snow sql -f controles/30_controles_ci.sql -D "suffixe=_PROD" -x

@@ -19,10 +19,13 @@
 SET SUFFIXE = '<% suffixe %>';
 
 USE ROLE HELIORA_CHARGEMENT;
--- IDENTIFIER() transforme une chaîne en nom d'objet : c'est ce qui
--- permet de construire le nom de l'entrepôt et de la base à partir du suffixe.
-USE WAREHOUSE IDENTIFIER('HELIORA_WH_CHARGEMENT' || $SUFFIXE);
-USE DATABASE IDENTIFIER('HELIORA' || $SUFFIXE);
+-- IDENTIFIER() transforme une chaîne en nom d'objet. Il n'accepte qu'un
+-- littéral ou une VARIABLE, pas une expression (pas de || à l'intérieur) :
+-- on calcule donc d'abord le nom dans une variable avec SET.
+SET NOM_WH = 'HELIORA_WH_CHARGEMENT' || $SUFFIXE;
+USE WAREHOUSE IDENTIFIER($NOM_WH);
+SET NOM_DB = 'HELIORA' || $SUFFIXE;
+USE DATABASE IDENTIFIER($NOM_DB);
 USE SCHEMA BRONZE;
 
 -- ---------------------------------------------------------------------

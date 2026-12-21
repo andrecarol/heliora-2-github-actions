@@ -20,19 +20,19 @@ default_target: HELIORA_DEV
 targets:
   HELIORA_DEV:
     # A REMPLACER : SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME();
-    account_identifier: MONORG-MONCOMPTE
+    account_identifier: SQQIBJU-GB41115
     project_name: PILOTAGE_DCM.PROJETS.HELIORA_DEV     # objet DCM PROJECT (créé par l'amorçage)
     project_owner: HELIORA_DCM_DEV_OWNER               # rôle qui exécute Plan et Deploy
     templating_config: DEV
 
   HELIORA_STAGE:
-    account_identifier: MONORG-MONCOMPTE
+    account_identifier: SQQIBJU-GB41115
     project_name: PILOTAGE_DCM.PROJETS.HELIORA_STAGE
     project_owner: HELIORA_DCM_STAGE_OWNER
     templating_config: STAGE
 
   HELIORA_PROD:
-    account_identifier: MONORG-MONCOMPTE
+    account_identifier: SQQIBJU-GB41115
     project_name: PILOTAGE_DCM.PROJETS.HELIORA_PROD
     project_owner: HELIORA_DCM_PROD_OWNER
     templating_config: PROD

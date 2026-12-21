@@ -31,7 +31,7 @@
     FROM {{ relation }}
     QUALIFY ROW_NUMBER() OVER (
       PARTITION BY DOCUMENT:{{ cle_json }}::STRING
-      ORDER BY CHARGE_LE DESC, LOT_ID DESC
+      ORDER BY LOT_ID DESC, CHARGE_LE DESC
     ) = 1
   )
 {%- endmacro %}

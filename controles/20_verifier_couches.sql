@@ -30,6 +30,7 @@ FROM SNAPSHOTS.SNAP_COLLABORATEURS WHERE matricule IN ('H006', 'H011') ORDER BY 
 
 -- 5. Masquage : le même SELECT, avec le rôle métier -> salaires à NULL
 USE ROLE HELIORA_LECTEUR_METIER;
+USE SECONDARY ROLES NONE;   -- sinon tes autres rôles (secondaires) voient les salaires
 SET NOM_WH = 'HELIORA_WH_ANALYSE' || $SUFFIXE;
 USE WAREHOUSE IDENTIFIER($NOM_WH);
 SELECT mois, matricule, agence_code, salaire_mensuel_brut

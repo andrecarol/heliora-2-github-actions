@@ -33,7 +33,12 @@ SHOW DBT PROJECTS IN SCHEMA DBT_PROJETS;
 SELECT 1 / IFF(COUNT(*) = 1, 1, 0) AS controle_objet_dbt FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
 -- Sécurité : avec le rôle métier, la masse salariale est masquée (NULL)
+-- USE SECONDARY ROLES NONE : la politique de masquage utilise
+-- IS_ROLE_IN_SESSION(), qui compte aussi les rôles SECONDAIRES. Le compte
+-- de service a aussi HELIORA_TRANSFORMATION (autorisé à voir les salaires) :
+-- sans cette ligne, le contrôle verrait les salaires en clair.
 USE ROLE HELIORA_LECTEUR_METIER;
+USE SECONDARY ROLES NONE;
 SET NOM_WH = 'HELIORA_WH_ANALYSE' || $SUFFIXE;
 USE WAREHOUSE IDENTIFIER($NOM_WH);
 SELECT 1 / IFF(SUM(salaire_mensuel_brut) IS NULL, 1, 0) AS controle_masquage

@@ -18,12 +18,12 @@
 -- =====================================================================
 USE ROLE ACCOUNTADMIN;
 
-CREATE OR REPLACE API INTEGRATION HELIORA_GITHUB
-  API_PROVIDER = git_https_api
-  API_ALLOWED_PREFIXES = ('https://github.com/MON_COMPTE')   -- A REMPLACER
-  API_USER_AUTHENTICATION = (TYPE = SNOWFLAKE_GITHUB_APP)    -- OAuth2
-  ENABLED = TRUE
-  COMMENT = 'Workspaces Git du projet HELIORA';
+--CREATE OR REPLACE API INTEGRATION HELIORA_GITHUB
+  --API_PROVIDER = git_https_api
+  --API_ALLOWED_PREFIXES = ('https://github.com/MON_COMPTE')   -- A REMPLACER
+  --API_USER_AUTHENTICATION = (TYPE = SNOWFLAKE_GITHUB_APP)    -- OAuth2
+  --ENABLED = TRUE
+  --COMMENT = 'Workspaces Git du projet HELIORA';
 
 -- Les rôles qui créent des workspaces doivent pouvoir utiliser l'intégration.
 GRANT USAGE ON INTEGRATION HELIORA_GITHUB TO ROLE HELIORA_TRANSFORMATION;

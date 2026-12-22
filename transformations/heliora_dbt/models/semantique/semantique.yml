@@ -1,0 +1,7 @@
+version: 2
+models:
+  - name: sv_rh_heliora
+    description: >
+      Vue sémantique Snowflake : vocabulaire RH et activité de HÉLIORA,
+      interrogeable en SQL (SEMANTIC_VIEW), par la BI et par Cortex Analyst.
+      Ne contient aucune donnée ; s'appuie sur la couche Gold.

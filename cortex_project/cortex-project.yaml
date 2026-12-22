@@ -1,0 +1,8 @@
+version: 1
+artifacts:
+  - path: SV_RH_HELIORA.sv.yaml
+    type: semantic_view
+    targets:
+      default:
+        object: HELIORA_DEV.SEMANTIQUE.SV_RH_HELIORA
+        lastSyncedOn: '2026-12-21 23:02:44.826+00:00'

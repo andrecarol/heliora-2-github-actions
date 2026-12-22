@@ -48,6 +48,13 @@ models:
       +tags: ["gold"]
       +grants:
         select: ["HELIORA_LECTEUR_RH", "HELIORA_LECTEUR_METIER"]
+    # -----------------------------------------------------------------
+    # SEMANTIQUE : vue sémantique RH (matérialisation maison vue_semantique)
+    # -----------------------------------------------------------------
+    semantique:
+      +schema: SEMANTIQUE
+      +materialized: vue_semantique
+      +tags: ["semantique"]
 
 seeds:
   heliora_dbt:

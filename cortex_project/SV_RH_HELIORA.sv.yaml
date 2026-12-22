@@ -1,0 +1,405 @@
+name: SV_RH_HELIORA
+description: "HELIORA - indicateurs RH (effectifs, turnover, absenteisme, habilitations) relies a l activite chantiers"
+execute_as: OWNER
+tables:
+  - name: ABSENCES
+    synonyms:
+      - arrets
+      - conges
+    description: "Jours d absence, ventiles par mois"
+    base_table:
+      database: HELIORA_DEV
+      schema: GOLD
+      table: FCT_ABSENCE_MENSUELLE
+    primary_key:
+      columns:
+        - ABSENCE_ID
+        - MOIS
+    dimensions:
+      - name: MOTIF_ABSENCE
+        synonyms:
+          - type d absence
+          - motif d absence
+        description: "MALADIE, ACCIDENT_TRAVAIL, CONGES_PAYES ou FORMATION"
+        expr: absences.motif
+        data_type: VARCHAR(90)
+        access_modifier: public_access
+    facts:
+      - name: JOURS_ABSENTS
+        description: Jours ouvres d absence dans le mois
+        expr: absences.jours_ouvres_absents
+        data_type: "NUMBER(13,0)"
+        access_modifier: public_access
+    metrics:
+      - name: JOURS_ABSENCE
+        synonyms:
+          - jours d absence
+        expr: SUM(absences.jours_absents)
+        access_modifier: public_access
+      - name: JOURS_ABSENCE_SANTE
+        synonyms:
+          - jours d arret
+          - jours de maladie
+        description: Jours ouvres d absence pour maladie ou accident du travail
+        expr: "SUM(IFF(absences.est_absence_sante, absences.jours_absents, 0))"
+        access_modifier: public_access
+      - name: NB_ABSENCES
+        synonyms:
+          - nombre d arrets
+        expr: COUNT(DISTINCT absences.absence_id)
+        access_modifier: public_access
+  - name: AGENCES
+    synonyms:
+      - sites
+      - implantations
+    description: Les agences HELIORA
+    base_table:
+      database: HELIORA_DEV
+      schema: GOLD
+      table: DIM_AGENCE
+    primary_key:
+      columns:
+        - AGENCE_CODE
+    dimensions:
+      - name: AGENCE
+        synonyms:
+          - agence
+          - site
+          - ville
+        description: Nom de l agence
+        expr: agences.agence_nom
+        data_type: VARCHAR(100)
+        access_modifier: public_access
+      - name: REGION
+        expr: agences.region
+        data_type: VARCHAR(100)
+        access_modifier: public_access
+  - name: CALENDRIER
+    synonyms:
+      - periode
+      - date
+    description: Un mois calendaire
+    base_table:
+      database: HELIORA_DEV
+      schema: GOLD
+      table: DIM_MOIS
+    primary_key:
+      columns:
+        - MOIS
+    dimensions:
+      - name: ANNEE
+        synonyms:
+          - annee
+          - exercice
+        expr: calendrier.annee
+        data_type: "NUMBER(4,0)"
+        access_modifier: public_access
+      - name: MOIS
+        synonyms:
+          - mois
+          - periode mensuelle
+        description: Premier jour du mois
+        expr: calendrier.mois
+        data_type: DATE
+        access_modifier: public_access
+      - name: TRIMESTRE
+        expr: calendrier.trimestre
+        data_type: "NUMBER(2,0)"
+        access_modifier: public_access
+  - name: CHANTIERS
+    synonyms:
+      - installations
+      - poses
+    description: Chantiers photovoltaiques termines
+    base_table:
+      database: HELIORA_DEV
+      schema: GOLD
+      table: FCT_CHANTIER
+    primary_key:
+      columns:
+        - CHANTIER_ID
+    dimensions:
+      - name: TYPE_CLIENT
+        synonyms:
+          - segment client
+          - particulier ou professionnel
+        expr: chantiers.type_client
+        data_type: VARCHAR(16777216)
+        access_modifier: public_access
+    facts:
+      - name: MONTANT
+        description: Montant facture hors taxes en euros
+        expr: chantiers.montant_ht
+        data_type: "NUMBER(12,2)"
+        access_modifier: public_access
+      - name: PUISSANCE
+        description: Puissance installee en kWc
+        expr: chantiers.puissance_kwc
+        data_type: "NUMBER(8,2)"
+        access_modifier: public_access
+    metrics:
+      - name: CHIFFRE_AFFAIRES_HT
+        synonyms:
+          - CA
+          - chiffre d affaires
+        expr: SUM(chantiers.montant)
+        access_modifier: public_access
+      - name: KWC_INSTALLES
+        synonyms:
+          - puissance installee
+          - kwc
+        expr: SUM(chantiers.puissance)
+        access_modifier: public_access
+      - name: NB_CHANTIERS
+        synonyms:
+          - nombre d installations
+          - nombre de chantiers
+        expr: COUNT(chantiers.chantier_id)
+        access_modifier: public_access
+  - name: EFFECTIF
+    synonyms:
+      - effectifs
+      - personnel
+      - salaries
+    description: "Photo mensuelle : une ligne par collaborateur et par mois de presence"
+    base_table:
+      database: HELIORA_DEV
+      schema: GOLD
+      table: FCT_EFFECTIF_MENSUEL
+    primary_key:
+      columns:
+        - MATRICULE
+        - MOIS
+    dimensions:
+      - name: MOTIF_SORTIE
+        synonyms:
+          - motif de depart
+          - raison du depart
+        description: "DEMISSION, FIN_CDD, RUPTURE_CONVENTIONNELLE, LICENCIEMENT, RETRAITE"
+        expr: effectif.motif_sortie
+        data_type: VARCHAR(16777216)
+        access_modifier: public_access
+      - name: TYPE_CONTRAT
+        synonyms:
+          - contrat
+          - type de contrat
+        description: "CDI, CDD, ALTERNANCE ou INTERIM"
+        expr: effectif.type_contrat
+        data_type: VARCHAR(16777216)
+        access_modifier: public_access
+    facts:
+      - name: ANCIENNETE
+        description: Anciennete en mois a la fin du mois (ou au jour de sortie)
+        expr: effectif.anciennete_mois
+        data_type: "NUMBER(9,0)"
+        access_modifier: public_access
+      - name: JOURS_OUVRES
+        description: Jours ouvres du mois
+        expr: effectif.jours_ouvres_mois
+        data_type: "NUMBER(13,0)"
+        access_modifier: public_access
+      - name: SALAIRE_MENSUEL
+        description: Salaire brut mensuel en euros. NULL pour les roles sans acces aux salaires
+        expr: effectif.salaire_mensuel_brut
+        data_type: "NUMBER(38,0)"
+        access_modifier: public_access
+    metrics:
+      - name: ANCIENNETE_MOYENNE_MOIS
+        synonyms:
+          - anciennete moyenne
+        description: "Anciennete moyenne des presents, en mois"
+        expr: "AVG(IFF(effectif.est_present_fin_mois, effectif.anciennete, NULL))"
+        access_modifier: public_access
+      - name: DEMISSIONS
+        synonyms:
+          - departs volontaires
+        expr: COUNT_IF(effectif.est_sortie_mois AND effectif.motif_sortie = 'DEMISSION')
+        access_modifier: public_access
+      - name: EFFECTIF_FIN_DE_MOIS
+        synonyms:
+          - effectif
+          - headcount
+          - nombre de salaries
+        description: "Collaborateurs sous contrat le dernier jour du mois. A lire mois par mois : ne pas additionner plusieurs mois"
+        expr: COUNT_IF(effectif.est_present_fin_mois)
+        access_modifier: public_access
+      - name: EFFECTIF_MOYEN
+        synonyms:
+          - effectif moyen
+        description: Moyenne des effectifs de fin de mois sur la periode demandee
+        expr: "DIV0(COUNT_IF(effectif.est_present_fin_mois), COUNT(DISTINCT effectif.mois))"
+        access_modifier: public_access
+      - name: EMBAUCHES
+        synonyms:
+          - recrutements
+          - entrees
+          - arrivees
+        description: Collaborateurs dont la date d entree tombe dans la periode
+        expr: COUNT_IF(effectif.est_entree_mois)
+        access_modifier: public_access
+      - name: JOURS_OUVRES_THEORIQUES
+        description: Jours ouvres que les presents auraient du travailler
+        expr: "SUM(IFF(effectif.est_present_fin_mois, effectif.jours_ouvres, 0))"
+        access_modifier: public_access
+      - name: MASSE_SALARIALE
+        synonyms:
+          - masse salariale
+          - cout salarial
+        description: Somme des salaires bruts mensuels (euros). Visible uniquement par la RH
+        expr: SUM(effectif.salaire_mensuel)
+        access_modifier: public_access
+      - name: SORTIES
+        synonyms:
+          - departs
+        description: Collaborateurs dont la date de sortie tombe dans la periode
+        expr: COUNT_IF(effectif.est_sortie_mois)
+        access_modifier: public_access
+      - name: TAUX_TURNOVER
+        synonyms:
+          - turnover
+          - taux de rotation
+          - taux d attrition
+        description: Sorties de la periode divisees par l effectif moyen de la periode. Fraction entre 0 et 1
+        expr: |-
+          DIV0(COUNT_IF(effectif.est_sortie_mois),
+                                           DIV0(COUNT_IF(effectif.est_present_fin_mois), COUNT(DISTINCT effectif.mois)))
+        access_modifier: public_access
+  - name: HABILITATIONS
+    synonyms:
+      - certifications
+      - qualifications
+    description: Habilitations de securite des collaborateurs et leur statut
+    base_table:
+      database: HELIORA_DEV
+      schema: GOLD
+      table: FCT_HABILITATION
+    primary_key:
+      columns:
+        - MATRICULE
+        - HABILITATION_CODE
+    dimensions:
+      - name: HABILITATION
+        synonyms:
+          - certification
+          - habilitation
+        expr: habilitations.habilitation_libelle
+        data_type: VARCHAR(16777216)
+        access_modifier: public_access
+      - name: STATUT_HABILITATION
+        description: "EXPIREE, A_RENOUVELER (moins de 90 jours) ou VALIDE"
+        expr: habilitations.statut_habilitation
+        data_type: VARCHAR(12)
+        access_modifier: public_access
+    metrics:
+      - name: HABILITATIONS_A_RENOUVELER
+        synonyms:
+          - certifications a renouveler
+        expr: COUNT_IF(habilitations.statut_habilitation = 'A_RENOUVELER' AND habilitations.est_collaborateur_actif)
+        access_modifier: public_access
+      - name: HABILITATIONS_EXPIREES
+        synonyms:
+          - certifications expirees
+        expr: COUNT_IF(habilitations.statut_habilitation = 'EXPIREE' AND habilitations.est_collaborateur_actif)
+        access_modifier: public_access
+  - name: POSTES
+    synonyms:
+      - fonctions
+      - metiers
+    description: Les postes et leur famille
+    base_table:
+      database: HELIORA_DEV
+      schema: GOLD
+      table: DIM_POSTE
+    primary_key:
+      columns:
+        - POSTE_CODE
+    dimensions:
+      - name: FAMILLE_POSTE
+        synonyms:
+          - famille de poste
+          - terrain ou support
+        description: "TERRAIN, SUPPORT ou ENCADREMENT"
+        expr: postes.famille_poste
+        data_type: VARCHAR(16777216)
+        access_modifier: public_access
+      - name: POSTE
+        synonyms:
+          - poste
+          - fonction
+          - metier
+        expr: postes.poste_libelle
+        data_type: VARCHAR(16777216)
+        access_modifier: public_access
+metrics:
+  - name: KWC_PAR_SALARIE
+    synonyms:
+      - productivite
+      - kwc par salarie
+    description: Puissance installee rapportee a l effectif moyen
+    expr: "DIV0(chantiers.kwc_installes, effectif.effectif_moyen)"
+    access_modifier: public_access
+  - name: TAUX_ABSENTEISME
+    synonyms:
+      - absenteisme
+      - taux d absenteisme
+    description: Jours ouvres d absence sante / jours ouvres theoriques des presents. Fraction
+    expr: "DIV0(absences.jours_absence_sante, effectif.jours_ouvres_theoriques)"
+    access_modifier: public_access
+relationships:
+  - name: ABSENCES_AGENCE
+    left_table: ABSENCES
+    right_table: AGENCES
+    relationship_columns:
+      - left_column: AGENCE_CODE
+        right_column: AGENCE_CODE
+  - name: ABSENCES_MOIS
+    left_table: ABSENCES
+    right_table: CALENDRIER
+    relationship_columns:
+      - left_column: MOIS
+        right_column: MOIS
+  - name: CHANTIERS_AGENCE
+    left_table: CHANTIERS
+    right_table: AGENCES
+    relationship_columns:
+      - left_column: AGENCE_CODE
+        right_column: AGENCE_CODE
+  - name: CHANTIERS_MOIS
+    left_table: CHANTIERS
+    right_table: CALENDRIER
+    relationship_columns:
+      - left_column: MOIS
+        right_column: MOIS
+  - name: EFFECTIF_AGENCE
+    left_table: EFFECTIF
+    right_table: AGENCES
+    relationship_columns:
+      - left_column: AGENCE_CODE
+        right_column: AGENCE_CODE
+  - name: EFFECTIF_MOIS
+    left_table: EFFECTIF
+    right_table: CALENDRIER
+    relationship_columns:
+      - left_column: MOIS
+        right_column: MOIS
+  - name: EFFECTIF_POSTE
+    left_table: EFFECTIF
+    right_table: POSTES
+    relationship_columns:
+      - left_column: POSTE_CODE
+        right_column: POSTE_CODE
+  - name: HABILITATIONS_AGENCE
+    left_table: HABILITATIONS
+    right_table: AGENCES
+    relationship_columns:
+      - left_column: AGENCE_CODE
+        right_column: AGENCE_CODE
+  - name: HABILITATIONS_POSTE
+    left_table: HABILITATIONS
+    right_table: POSTES
+    relationship_columns:
+      - left_column: POSTE_CODE
+        right_column: POSTE_CODE
+module_custom_instructions:
+  sql_generation: "Les effectifs sont des photos de fin de mois : ne jamais additionner effectif_fin_de_mois sur plusieurs mois. Pour une annee ou un trimestre, utiliser effectif_moyen, ou filtrer sur le dernier mois de la periode. Les taux (turnover, absenteisme) sont des fractions : multiplier par 100 et arrondir a une decimale pour les afficher en pourcentage. Les montants sont en euros. Sans periode precisee, utiliser les 12 derniers mois complets."
+  question_categorization: "Refuser toute question qui demande le salaire, les absences ou le motif de depart d une personne nommee ou d un matricule : ce sont des donnees personnelles. Si une question parle d effectif sans preciser de periode, demander de preciser le mois ou l annee."

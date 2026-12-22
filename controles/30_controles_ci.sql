@@ -43,3 +43,10 @@ SET NOM_WH = 'HELIORA_WH_ANALYSE' || $SUFFIXE;
 USE WAREHOUSE IDENTIFIER($NOM_WH);
 SELECT 1 / IFF(SUM(salaire_mensuel_brut) IS NULL, 1, 0) AS controle_masquage
 FROM GOLD.FCT_EFFECTIF_MENSUEL;
+
+
+-- [ÉTAPE 3] La vue sémantique existe et répond, avec le rôle des analystes RH
+USE ROLE HELIORA_LECTEUR_RH;
+USE SECONDARY ROLES NONE;
+SELECT 1 / IFF(COUNT(*) > 0, 1, 0) AS controle_vue_semantique
+FROM SEMANTIC_VIEW(SEMANTIQUE.SV_RH_HELIORA DIMENSIONS agences.agence METRICS effectif.effectif_fin_de_mois);

@@ -16,7 +16,7 @@ name: 20 - Valider la pull request
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened] # Se déclenche à la CRÉATION d'une PR, à chaque nouveau push sur sa branche, et à sa réouverture.
 
 permissions:
   id-token: write

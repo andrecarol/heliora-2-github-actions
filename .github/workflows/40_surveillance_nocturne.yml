@@ -46,10 +46,9 @@ jobs:
 
       - name: Fraîcheur des sources
         run: |
-          snow dbt execute -x \
-            --database HELIORA_PROD --schema DBT_PROJETS \
+          snow sql -x \
             --role HELIORA_TRANSFORMATION --warehouse HELIORA_WH_DBT_PROD \
-            HELIORA_PROD.DBT_PROJETS.HELIORA_DBT source freshness --target prod
+            -q "EXECUTE DBT PROJECT HELIORA_PROD.DBT_PROJETS.HELIORA_DBT ARGS = 'source freshness --target prod'"
 
       - name: Tests de qualité (sans reconstruction)
         if: always()
